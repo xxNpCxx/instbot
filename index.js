@@ -216,6 +216,25 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+/**
+ * GET /
+ * Главная страница с meta facebook-domain-verification
+ */
+app.get('/', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="facebook-domain-verification" content="5sxjxiaglb8uv6g1oed0anvbcsp269" />
+  <title>instBot</title>
+</head>
+<body>
+  <h1>instBot сервер работает!</h1>
+</body>
+</html>`);
+});
+
 // Запуск сервера
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
