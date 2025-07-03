@@ -73,7 +73,6 @@ app.post('/webhook', async (req, res) => {
       }
       res.status(200).send('EVENT_RECEIVED');
     } else if (body.object === 'page') {
-      // Обработка quick replies и других событий Messenger
       for (const entry of body.entry) {
         if (Array.isArray(entry.messaging)) {
           for (const messagingEvent of entry.messaging) {
@@ -81,8 +80,17 @@ app.post('/webhook', async (req, res) => {
               await handleQuickReply(messagingEvent.sender.id, messagingEvent.message.quick_reply.payload);
             }
           }
+        } else if (Array.isArray(entry.changes)) {
+          // Логируем и (опционально) обрабатываем события changes
+          console.log('entry.changes для object:page:', JSON.stringify(entry.changes, null, 2));
+          for (const change of entry.changes) {
+            if (change.field === 'mention') {
+              // Здесь можно реализовать бизнес-логику для упоминаний в постах
+              console.log('Обнаружено упоминание в посте:', change.value);
+            }
+          }
         } else {
-          console.warn('entry.messaging не является массивом:', entry.messaging);
+          console.warn('entry.messaging не является массивом и нет changes:', entry);
         }
       }
       res.status(200).send('EVENT_RECEIVED');
