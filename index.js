@@ -62,7 +62,7 @@ app.post('/webhook', async (req, res) => {
             const commentId = change.value.comment_id;
             const senderId = change.value.sender_id; // ID отправителя комментария
             // Получаем PSID пользователя для отправки сообщения
-            const psid = await getPSID(senderId);
+            const psid = await getPSID(igUserId);
             if (psid) {
               await sendMentionReply(psid);
             } else {
@@ -103,11 +103,25 @@ app.post('/webhook', async (req, res) => {
   }
 });
 
-// Получение PSID пользователя по его Instagram user id (заглушка, т.к. реальный способ зависит от API)
+// Получение PSID пользователя по его Instagram user id через Graph API
 async function getPSID(igUserId) {
-  // В реальном проекте потребуется реализовать получение PSID через Instagram Graph API
-  // Здесь предполагается, что igUserId == PSID (для теста)
-  return igUserId;
+  try {
+    const url = `https://graph.facebook.com/v19.0/${igUserId}`;
+    const params = {
+      fields: 'id',
+      access_token: PAGE_ACCESS_TOKEN
+    };
+    const response = await axios.get(url, { params });
+    if (response.data && response.data.id) {
+      return response.data.id;
+    } else {
+      console.warn('Не удалось получить PSID через Graph API:', response.data);
+      return null;
+    }
+  } catch (error) {
+    console.error('Ошибка получения PSID через Graph API:', error.response?.data || error.message);
+    return null;
+  }
 }
 
 // Отправка первого сообщения с quick replies
@@ -168,7 +182,7 @@ async function handleQuickReply(psid, payload) {
 async function callSendAPI(messageData) {
   try {
     await axios.post(
-      `https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`,
+      `https://graph.facebook.com/v19.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`,
       messageData
     );
     console.log('Сообщение отправлено:', messageData);
