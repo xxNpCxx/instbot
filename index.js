@@ -5,6 +5,7 @@ require('dotenv').config();
 const express = require('express');
 const morgan = require('morgan');
 const axios = require('axios');
+const { sendPrize, prizeUsers, bot: telegramBot } = require('./telegram');
 
 const app = express();
 app.use(express.json());
@@ -253,6 +254,11 @@ app.get('/', (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`🚀 Сервер запущен на порту ${PORT}`);
+});
+
+// Запуск Telegram-бота
+telegramBot.launch().then(() => {
+  console.log('Telegram-бот запущен');
 });
 
 // Production: обработка необработанных ошибок и graceful shutdown
