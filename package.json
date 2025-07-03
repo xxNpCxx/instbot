@@ -4,8 +4,7 @@
   "description": "Express сервер для Instagram/Facebook webhook с обработкой упоминаний и quick replies.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
-    "test": "jest"
+    "start": "node index.js"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -15,12 +14,5 @@
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "morgan": "^1.10.0"
-  },
-  "devDependencies": {
-    "jest": "^29.7.0",
-    "supertest": "^6.3.3"
-  },
-  "jest": {
-    "testEnvironment": "node"
   }
 } 

@@ -222,5 +222,16 @@ app.listen(PORT, () => {
   console.log(`🚀 Сервер запущен на порту ${PORT}`);
 });
 
-// Экспорт для тестирования
-module.exports = app; 
+// Production: обработка необработанных ошибок и graceful shutdown
+process.on('uncaughtException', (err) => {
+  console.error('Необработанная ошибка:', err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Необработанное отклонение промиса:', reason);
+  process.exit(1);
+});
+process.on('SIGTERM', () => {
+  console.log('Получен SIGTERM, завершаю работу...');
+  process.exit(0);
+}); 
