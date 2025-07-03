@@ -49,6 +49,7 @@ app.get('/webhook', (req, res) => {
 
 // Обработка событий webhook (POST)
 app.post('/webhook', async (req, res) => {
+  console.log('Входящий webhook:', JSON.stringify(req.body, null, 2));
   try {
     const body = req.body;
     // Проверяем, что это событие Instagram
@@ -74,10 +75,14 @@ app.post('/webhook', async (req, res) => {
     } else if (body.object === 'page') {
       // Обработка quick replies и других событий Messenger
       for (const entry of body.entry) {
-        for (const messagingEvent of entry.messaging) {
-          if (messagingEvent.message && messagingEvent.message.quick_reply) {
-            await handleQuickReply(messagingEvent.sender.id, messagingEvent.message.quick_reply.payload);
+        if (Array.isArray(entry.messaging)) {
+          for (const messagingEvent of entry.messaging) {
+            if (messagingEvent.message && messagingEvent.message.quick_reply) {
+              await handleQuickReply(messagingEvent.sender.id, messagingEvent.message.quick_reply.payload);
+            }
           }
+        } else {
+          console.warn('entry.messaging не является массивом:', entry.messaging);
         }
       }
       res.status(200).send('EVENT_RECEIVED');
