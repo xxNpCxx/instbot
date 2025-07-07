@@ -242,10 +242,13 @@ app.get('/', (req, res) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="facebook-domain-verification" content="5sxjxiaglb8uv6g1oed0anvbcsp269" />
-  <title>instBot</title>
+  <title>PE IGNATOV VASILIY EFENDIEVICH</title>
 </head>
 <body>
-  <h1>instBot сервер работает!</h1>
+  <footer style="margin-top:40px; padding:20px 0; border-top:1px solid #eee; color:#555; font-size:14px; text-align:center;">
+    PE IGNATOV VASILIY EFENDIEVICH<br>
+    Russia, Moscow, Ul Ural'skaya, 4, 79
+  </footer>
 </body>
 </html>`);
 });
