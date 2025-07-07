@@ -30,7 +30,8 @@ const requiredEnvVars = {
   VERIFY_TOKEN,
   PAGE_ACCESS_TOKEN,
   INSTAGRAM_PROFILE_URL,
-  TELEGRAM_BOT_URL
+  TELEGRAM_BOT_URL,
+  BOT_TOKEN: process.env.BOT_TOKEN
 };
 
 const missingVars = Object.entries(requiredEnvVars)
@@ -277,6 +278,9 @@ app.listen(PORT, () => {
 // Запуск Telegram-бота
 telegramBot.launch().then(() => {
   console.log('Telegram-бот запущен');
+}).catch((error) => {
+  console.warn('⚠️ Telegram-бот не запущен:', error.message);
+  console.log('💡 Убедитесь, что TELEGRAM_BOT_TOKEN задан в переменных окружения');
 });
 
 // Production: обработка необработанных ошибок и graceful shutdown
