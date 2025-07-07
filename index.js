@@ -11,6 +11,9 @@ const app = express();
 app.use(express.json());
 app.use(morgan('dev'));
 
+// Раздача статических файлов (например, privacy.html)
+app.use(express.static(__dirname));
+
 // Переменные окружения
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
@@ -23,8 +26,20 @@ const FB_APP_SECRET = process.env.FB_APP_SECRET;
 const FB_REDIRECT_URI = process.env.FB_REDIRECT_URI;
 
 // Проверка наличия всех переменных окружения
-if (!VERIFY_TOKEN || !PAGE_ACCESS_TOKEN || !INSTAGRAM_PROFILE_URL || !TELEGRAM_BOT_URL) {
-  console.error('❌ Не заданы все необходимые переменные окружения.');
+const requiredEnvVars = {
+  VERIFY_TOKEN,
+  PAGE_ACCESS_TOKEN,
+  INSTAGRAM_PROFILE_URL,
+  TELEGRAM_BOT_URL
+};
+
+const missingVars = Object.entries(requiredEnvVars)
+  .filter(([key, value]) => !value)
+  .map(([key]) => key);
+
+if (missingVars.length > 0) {
+  console.error('❌ Отсутствуют обязательные переменные окружения:', missingVars.join(', '));
+  console.error('💡 Убедитесь, что все переменные заданы в .env файле или в переменных окружения Render');
   process.exit(1);
 }
 
