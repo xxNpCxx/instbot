@@ -155,19 +155,19 @@ app.post('/webhook', timeout(30000), asyncHandler(async (req, res) => {
           // Проверяем, что это упоминание в комментарии
           if (change.field === 'mentions' && change.value && change.value.comment_id) {
             logger.info('Webhook change.value', { value: change.value });
-            const igUserId = change.value.from?.id;
             const commentId = change.value.comment_id;
-            const senderId = change.value.sender_id;
-            
-            logger.info('Обработка упоминания', { igUserId, commentId, senderId });
-            
-            // Получаем PSID пользователя с timeout
-            const psid = await withTimeout(getPSID(igUserId), 10000);
-            if (psid) {
-              await withTimeout(sendMentionReply(psid), 10000);
-              logger.info('Ответ на упоминание отправлен', { psid });
+            const commentDetails = await getCommentDetails(commentId);
+            const igUserId = commentDetails?.from?.id;
+            if (igUserId) {
+              const psid = await withTimeout(getPSID(igUserId), 10000);
+              if (psid) {
+                await withTimeout(sendMentionReply(psid), 10000);
+                logger.info('Ответ на упоминание отправлен', { psid });
+              } else {
+                logger.warn('Не удалось получить PSID для пользователя', { igUserId });
+              }
             } else {
-              logger.warn('Не удалось получить PSID для пользователя', { senderId });
+              logger.warn('Не удалось получить user_id для mentions', { commentId });
             }
           }
         }
@@ -236,6 +236,22 @@ async function getPSID(igUserId) {
       igUserId,
       error: error.response?.data || error.message
     });
+    return null;
+  }
+}
+
+// Получение деталей комментария по comment_id
+async function getCommentDetails(commentId) {
+  try {
+    const url = `https://graph.facebook.com/v23.0/${commentId}`;
+    const params = {
+      fields: 'from,id,text',
+      access_token: PAGE_ACCESS_TOKEN
+    };
+    const response = await axios.get(url, { params });
+    return response.data;
+  } catch (error) {
+    logger.error('Ошибка получения деталей комментария', { commentId, error: error.response?.data || error.message });
     return null;
   }
 }
