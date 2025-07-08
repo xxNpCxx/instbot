@@ -127,6 +127,17 @@ app.get('/webhook', (req, res) => {
   }
 });
 
+// Подробное логирование всех входящих webhook
+app.use('/webhook', (req, res, next) => {
+  logger.info('Входящий webhook', {
+    method: req.method,
+    url: req.originalUrl,
+    headers: req.headers,
+    body: req.body
+  });
+  next();
+});
+
 // Обработка событий webhook (POST) с улучшенной обработкой ошибок
 app.post('/webhook', timeout(30000), asyncHandler(async (req, res) => {
   logger.info('Входящий webhook', { 
