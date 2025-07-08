@@ -5,14 +5,59 @@ require('dotenv').config();
 const express = require('express');
 const morgan = require('morgan');
 const axios = require('axios');
+const winston = require('winston');
 const { sendPrize, prizeUsers, bot: telegramBot } = require('./telegram');
+
+// Настройка логирования
+const logger = winston.createLogger({
+  level: 'info',
+  format: winston.format.combine(
+    winston.format.timestamp(),
+    winston.format.errors({ stack: true }),
+    winston.format.json()
+  ),
+  transports: [
+    new winston.transports.Console({
+      format: winston.format.combine(
+        winston.format.colorize(),
+        winston.format.simple()
+      )
+    })
+  ]
+});
 
 const app = express();
 app.use(express.json());
-app.use(morgan('dev'));
+app.use(morgan('combined'));
 
 // Раздача статических файлов (например, privacy.html)
 app.use(express.static(__dirname));
+
+// Middleware для обработки async ошибок
+const asyncHandler = (fn) => (req, res, next) => {
+  Promise.resolve(fn(req, res, next)).catch(next);
+};
+
+// Middleware для timeout
+const timeout = (ms) => (req, res, next) => {
+  const timer = setTimeout(() => {
+    logger.warn('Request timeout', { url: req.url, method: req.method });
+    res.status(408).json({ error: 'Request timeout' });
+  }, ms);
+  
+  res.on('finish', () => clearTimeout(timer));
+  next();
+};
+
+// Функция для timeout промисов
+const withTimeout = (promise, ms) => {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Operation timeout')), ms)
+    )
+  ]);
+};
 
 // Переменные окружения
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
@@ -39,14 +84,32 @@ const missingVars = Object.entries(requiredEnvVars)
   .map(([key]) => key);
 
 if (missingVars.length > 0) {
-  console.error('❌ Отсутствуют обязательные переменные окружения:', missingVars.join(', '));
-  console.error('💡 Убедитесь, что все переменные заданы в .env файле или в переменных окружения Render');
+  logger.error('Отсутствуют обязательные переменные окружения', { missing: missingVars });
+  logger.error('Убедитесь, что все переменные заданы в .env файле или в переменных окружения Render');
   process.exit(1);
 }
 
 // Проверка наличия переменных для OAuth
 if (!FB_APP_ID || !FB_APP_SECRET || !FB_REDIRECT_URI) {
-  console.warn('⚠️  Для OAuth Facebook не заданы FB_APP_ID, FB_APP_SECRET или FB_REDIRECT_URI.');
+  logger.warn('Для OAuth Facebook не заданы FB_APP_ID, FB_APP_SECRET или FB_REDIRECT_URI');
+}
+
+// Инициализация Telegram бота
+async function initializeTelegramBot() {
+  try {
+    if (!process.env.BOT_TOKEN) {
+      logger.warn('BOT_TOKEN не задан, Telegram бот не инициализирован');
+      return;
+    }
+    
+    // Проверяем токен
+    await withTimeout(telegramBot.telegram.getMe(), 5000);
+    logger.info('Telegram бот инициализирован успешно');
+    
+  } catch (error) {
+    logger.error('Ошибка инициализации Telegram бота', { error: error.message });
+    throw error;
+  }
 }
 
 // Верификация webhook (GET)
@@ -56,34 +119,43 @@ app.get('/webhook', (req, res) => {
   const challenge = req.query['hub.challenge'];
 
   if (mode && token && mode === 'subscribe' && token === VERIFY_TOKEN) {
-    console.log('✅ Вебхук подтверждён.');
+    logger.info('Вебхук подтверждён', { mode, challenge });
     res.status(200).send(challenge);
   } else {
-    console.warn('❌ Верификация вебхука не удалась.');
+    logger.warn('Верификация вебхука не удалась', { mode, token });
     res.sendStatus(403);
   }
 });
 
-// Обработка событий webhook (POST)
-app.post('/webhook', async (req, res) => {
-  console.log('Входящий webhook:', JSON.stringify(req.body, null, 2));
+// Обработка событий webhook (POST) с улучшенной обработкой ошибок
+app.post('/webhook', timeout(30000), asyncHandler(async (req, res) => {
+  logger.info('Входящий webhook', { 
+    body: req.body,
+    timestamp: new Date().toISOString()
+  });
+  
   try {
     const body = req.body;
+    
     // Проверяем, что это событие Instagram
     if (body.object === 'instagram') {
       for (const entry of body.entry) {
         for (const change of entry.changes) {
           // Проверяем, что это упоминание в комментарии
           if (change.field === 'mentions' && change.value && change.value.comment_id) {
-            const igUserId = change.value.mentioned_id; // ID упомянутого пользователя
+            const igUserId = change.value.mentioned_id;
             const commentId = change.value.comment_id;
-            const senderId = change.value.sender_id; // ID отправителя комментария
-            // Получаем PSID пользователя для отправки сообщения
-            const psid = await getPSID(igUserId);
+            const senderId = change.value.sender_id;
+            
+            logger.info('Обработка упоминания', { igUserId, commentId, senderId });
+            
+            // Получаем PSID пользователя с timeout
+            const psid = await withTimeout(getPSID(igUserId), 10000);
             if (psid) {
-              await sendMentionReply(psid);
+              await withTimeout(sendMentionReply(psid), 10000);
+              logger.info('Ответ на упоминание отправлен', { psid });
             } else {
-              console.warn('Не удалось получить PSID для пользователя:', senderId);
+              logger.warn('Не удалось получить PSID для пользователя', { senderId });
             }
           }
         }
@@ -94,31 +166,40 @@ app.post('/webhook', async (req, res) => {
         if (Array.isArray(entry.messaging)) {
           for (const messagingEvent of entry.messaging) {
             if (messagingEvent.message && messagingEvent.message.quick_reply) {
-              await handleQuickReply(messagingEvent.sender.id, messagingEvent.message.quick_reply.payload);
+              await withTimeout(
+                handleQuickReply(messagingEvent.sender.id, messagingEvent.message.quick_reply.payload),
+                10000
+              );
             }
           }
         } else if (Array.isArray(entry.changes)) {
-          // Логируем и (опционально) обрабатываем события changes
-          console.log('entry.changes для object:page:', JSON.stringify(entry.changes, null, 2));
+          logger.info('Обработка entry.changes для object:page', { changes: entry.changes });
           for (const change of entry.changes) {
             if (change.field === 'mention') {
-              // Здесь можно реализовать бизнес-логику для упоминаний в постах
-              console.log('Обнаружено упоминание в посте:', change.value);
+              logger.info('Обнаружено упоминание в посте', { value: change.value });
             }
           }
         } else {
-          console.warn('entry.messaging не является массивом и нет changes:', entry);
+          logger.warn('entry.messaging не является массивом и нет changes', { entry });
         }
       }
       res.status(200).send('EVENT_RECEIVED');
     } else {
+      logger.warn('Неизвестный объект webhook', { object: body.object });
       res.sendStatus(404);
     }
+    
+    logger.info('Webhook обработан успешно');
+    
   } catch (error) {
-    console.error('Ошибка обработки webhook:', error);
-    res.sendStatus(500);
+    logger.error('Ошибка обработки webhook', {
+      error: error.message,
+      stack: error.stack,
+      body: req.body
+    });
+    throw error; // Передаём в middleware обработки ошибок
   }
-});
+}));
 
 // Получение PSID пользователя по его Instagram user id через Graph API
 async function getPSID(igUserId) {
@@ -128,15 +209,21 @@ async function getPSID(igUserId) {
       fields: 'id',
       access_token: PAGE_ACCESS_TOKEN
     };
-    const response = await axios.get(url, { params });
+    
+    const response = await withTimeout(axios.get(url, { params }), 10000);
+    
     if (response.data && response.data.id) {
+      logger.info('PSID получен успешно', { igUserId, psid: response.data.id });
       return response.data.id;
     } else {
-      console.warn('Не удалось получить PSID через Graph API:', response.data);
+      logger.warn('Не удалось получить PSID через Graph API', { response: response.data });
       return null;
     }
   } catch (error) {
-    console.error('Ошибка получения PSID через Graph API:', error.response?.data || error.message);
+    logger.error('Ошибка получения PSID через Graph API', {
+      igUserId,
+      error: error.response?.data || error.message
+    });
     return null;
   }
 }
@@ -163,11 +250,15 @@ async function sendMentionReply(psid) {
       ]
     }
   };
+  
   await callSendAPI(messageData);
+  logger.info('Сообщение с упоминанием отправлено', { psid });
 }
 
 // Обработка quick replies
 async function handleQuickReply(psid, payload) {
+  logger.info('Обработка quick reply', { psid, payload });
+  
   if (payload === 'SUBSCRIBE') {
     // Кнопка "Подписаться" — ничего не делаем, т.к. открывается URL
     return;
@@ -189,8 +280,9 @@ async function handleQuickReply(psid, payload) {
       }
     };
     await callSendAPI(messageData);
+    logger.info('Сообщение с призом отправлено', { psid });
   } else if (payload === 'GET_PRIZE') {
-    // Кнопка "Забрать приз" — открывает Telegram-бота, дополнительных действий не требуется
+    // Кнопка "Забрать приз" — открывает Telegram-бота
     return;
   }
 }
@@ -198,13 +290,24 @@ async function handleQuickReply(psid, payload) {
 // Вызов Send API Facebook/Instagram
 async function callSendAPI(messageData) {
   try {
-    await axios.post(
-      `https://graph.facebook.com/v19.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`,
-      messageData
+    const response = await withTimeout(
+      axios.post(
+        `https://graph.facebook.com/v19.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`,
+        messageData
+      ),
+      15000
     );
-    console.log('Сообщение отправлено:', messageData);
+    
+    logger.info('Сообщение отправлено через Facebook API', {
+      recipient: messageData.recipient.id,
+      response: response.data
+    });
   } catch (error) {
-    console.error('Ошибка отправки сообщения:', error.response?.data || error.message);
+    logger.error('Ошибка отправки сообщения через Facebook API', {
+      error: error.response?.data || error.message,
+      messageData
+    });
+    throw error;
   }
 }
 
@@ -212,15 +315,22 @@ async function callSendAPI(messageData) {
  * GET /auth/facebook/callback
  * Обрабатывает callback Facebook OAuth, меняет code на access token
  */
-app.get('/auth/facebook/callback', async (req, res) => {
+app.get('/auth/facebook/callback', timeout(15000), asyncHandler(async (req, res) => {
   const { code } = req.query;
+  
   if (!code) {
+    logger.warn('Не передан параметр code в Facebook callback');
     return res.status(400).json({ success: false, error: 'Не передан параметр code.' });
   }
+  
   if (!FB_APP_ID || !FB_APP_SECRET || !FB_REDIRECT_URI) {
+    logger.error('OAuth переменные окружения не заданы');
     return res.status(500).json({ success: false, error: 'OAuth переменные окружения не заданы.' });
   }
+  
   try {
+    logger.info('Обработка Facebook OAuth callback', { code });
+    
     // Формируем запрос к Facebook для обмена code на access token
     const tokenUrl = 'https://graph.facebook.com/v18.0/oauth/access_token';
     const params = {
@@ -229,22 +339,37 @@ app.get('/auth/facebook/callback', async (req, res) => {
       redirect_uri: FB_REDIRECT_URI,
       code
     };
-    const fbRes = await axios.get(tokenUrl, { params });
+    
+    const fbRes = await withTimeout(axios.get(tokenUrl, { params }), 15000);
     const { access_token, token_type, expires_in } = fbRes.data;
-    console.log('✅ Успешная авторизация Facebook:', { access_token, token_type, expires_in });
+    
+    logger.info('Успешная авторизация Facebook', { token_type, expires_in });
     return res.json({ success: true, access_token, token_type, expires_in });
+    
   } catch (error) {
-    console.error('Ошибка обмена code на access token:', error.response?.data || error.message);
-    return res.status(500).json({ success: false, error: 'Ошибка авторизации Facebook', details: error.response?.data || error.message });
+    logger.error('Ошибка обмена code на access token', {
+      error: error.response?.data || error.message,
+      code
+    });
+    return res.status(500).json({ 
+      success: false, 
+      error: 'Ошибка авторизации Facebook', 
+      details: error.response?.data || error.message 
+    });
   }
-});
+}));
 
 /**
  * GET /health
  * Проверка состояния сервиса
  */
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
+  logger.info('Health check запрос');
+  res.json({ 
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime()
+  });
 });
 
 /**
@@ -252,6 +377,7 @@ app.get('/health', (req, res) => {
  * Главная страница с meta facebook-domain-verification
  */
 app.get('/', (req, res) => {
+  logger.info('Запрос главной страницы');
   res.send(`<!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -269,30 +395,74 @@ app.get('/', (req, res) => {
 </html>`);
 });
 
-// Запуск сервера
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`🚀 Сервер запущен на порту ${PORT}`);
+// Middleware для обработки ошибок (добавить в конец)
+app.use((error, req, res, next) => {
+  logger.error('Unhandled error', {
+    error: error.message,
+    stack: error.stack,
+    url: req.url,
+    method: req.method,
+    body: req.body
+  });
+  
+  res.status(500).json({ error: 'Internal server error' });
 });
 
-// Запуск Telegram-бота
-telegramBot.launch().then(() => {
-  console.log('Telegram-бот запущен');
-}).catch((error) => {
-  console.warn('⚠️ Telegram-бот не запущен:', error.message);
-  console.log('💡 Убедитесь, что TELEGRAM_BOT_TOKEN задан в переменных окружения');
-});
+// Функция инициализации приложения
+async function initializeApp() {
+  try {
+    logger.info('Начало инициализации приложения');
+    
+    // Инициализация зависимостей
+    await initializeTelegramBot();
+    
+    logger.info('Все зависимости инициализированы');
+    
+    // Запуск сервера только после инициализации
+    const PORT = process.env.PORT || 3000;
+    const server = app.listen(PORT, () => {
+      logger.info(`Сервер запущен на порту ${PORT}`);
+    });
+    
+    // Graceful shutdown
+    process.on('SIGTERM', async () => {
+      logger.info('Получен SIGTERM, завершаю работу...');
+      
+      try {
+        server.close(() => {
+          logger.info('HTTP server closed');
+        });
+        
+        // Закрываем Telegram бота если он запущен
+        if (telegramBot) {
+          telegramBot.stop('SIGTERM');
+          logger.info('Telegram bot stopped');
+        }
+        
+        logger.info('Graceful shutdown completed');
+        process.exit(0);
+      } catch (error) {
+        logger.error('Error during shutdown', { error: error.message });
+        process.exit(1);
+      }
+    });
+    
+  } catch (error) {
+    logger.error('Ошибка инициализации приложения', { error: error.message });
+    process.exit(1);
+  }
+}
 
-// Production: обработка необработанных ошибок и graceful shutdown
+// Production: обработка необработанных ошибок
 process.on('uncaughtException', (err) => {
-  console.error('Необработанная ошибка:', err);
+  logger.error('Необработанная ошибка', { error: err.message, stack: err.stack });
   process.exit(1);
 });
+
 process.on('unhandledRejection', (reason, promise) => {
-  console.error('Необработанное отклонение промиса:', reason);
+  logger.error('Необработанное отклонение промиса', { reason, promise });
   process.exit(1);
 });
-process.on('SIGTERM', () => {
-  console.log('Получен SIGTERM, завершаю работу...');
-  process.exit(0);
-}); 
+
+// Запуск приложения
+initializeApp(); 
