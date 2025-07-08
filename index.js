@@ -312,6 +312,22 @@ async function callSendAPI(messageData) {
 }
 
 /**
+ * GET /auth/facebook
+ * Перенаправляет пользователя на страницу авторизации Facebook/Instagram
+ */
+app.get('/auth/facebook', (req, res) => {
+  if (!FB_APP_ID || !FB_REDIRECT_URI) {
+    logger.error('FB_APP_ID или FB_REDIRECT_URI не заданы');
+    return res.status(500).send('OAuth переменные окружения не заданы');
+  }
+  const authUrl = `https://www.facebook.com/v18.0/dialog/oauth?client_id=${FB_APP_ID}` +
+    `&redirect_uri=${encodeURIComponent(FB_REDIRECT_URI)}` +
+    `&scope=pages_show_list,pages_read_engagement,pages_manage_metadata,pages_read_user_content,instagram_basic,instagram_manage_comments,instagram_manage_insights` +
+    `&response_type=code`;
+  res.redirect(authUrl);
+});
+
+/**
  * GET /auth/facebook/callback
  * Обрабатывает callback Facebook OAuth, меняет code на access token
  */
