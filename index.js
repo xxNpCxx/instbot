@@ -152,23 +152,11 @@ app.post('/webhook', timeout(30000), asyncHandler(async (req, res) => {
     if (body.object === 'instagram') {
       for (const entry of body.entry) {
         for (const change of entry.changes) {
-          // Проверяем, что это упоминание в комментарии
-          if (change.field === 'mentions' && change.value && change.value.comment_id) {
+          // Внутри цикла обработки changes для mentions и comments
+          if ((change.field === 'mentions' || change.field === 'comments') && change.value && change.value.comment_id) {
             logger.info('Webhook change.value', { value: change.value });
             const commentId = change.value.comment_id;
-            const commentDetails = await getCommentDetails(commentId);
-            const igUserId = commentDetails?.from?.id;
-            if (igUserId) {
-              const psid = await withTimeout(getPSID(igUserId), 10000);
-              if (psid) {
-                await withTimeout(sendMentionReply(psid), 10000);
-                logger.info('Ответ на упоминание отправлен', { psid });
-              } else {
-                logger.warn('Не удалось получить PSID для пользователя', { igUserId });
-              }
-            } else {
-              logger.warn('Не удалось получить user_id для mentions', { commentId });
-            }
+            await replyToComment(commentId, 'Чтобы получить подарок, напиши мне в Direct!');
           }
         }
       }
