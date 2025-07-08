@@ -154,7 +154,8 @@ app.post('/webhook', timeout(30000), asyncHandler(async (req, res) => {
         for (const change of entry.changes) {
           // Проверяем, что это упоминание в комментарии
           if (change.field === 'mentions' && change.value && change.value.comment_id) {
-            const igUserId = change.value.mentioned_id;
+            logger.info('Webhook change.value', { value: change.value });
+            const igUserId = change.value.from?.id;
             const commentId = change.value.comment_id;
             const senderId = change.value.sender_id;
             
