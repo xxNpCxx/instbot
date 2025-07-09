@@ -70,6 +70,23 @@ const FB_APP_ID = process.env.FB_APP_ID;
 const FB_APP_SECRET = process.env.FB_APP_SECRET;
 const FB_REDIRECT_URI = process.env.FB_REDIRECT_URI;
 
+// --- Функция для ответа на комментарий в Instagram ---
+async function replyToComment(commentId, message) {
+  try {
+    const url = `https://graph.facebook.com/v23.0/${commentId}/replies`;
+    const params = {
+      message: message,
+      access_token: PAGE_ACCESS_TOKEN
+    };
+    const response = await axios.post(url, params);
+    logger.info('Ответ на комментарий отправлен', { commentId, message });
+    return response.data;
+  } catch (error) {
+    logger.error('Ошибка при ответе на комментарий', { commentId, error: error.response?.data || error.message });
+    throw error;
+  }
+}
+
 // Проверка наличия всех переменных окружения
 const requiredEnvVars = {
   VERIFY_TOKEN,
