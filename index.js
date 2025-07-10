@@ -438,7 +438,8 @@ app.get('/', (req, res) => {
 <body>
   <footer style="margin-top:40px; padding:20px 0; border-top:1px solid #eee; color:#555; font-size:14px; text-align:center;">
     PE IGNATOV VASILIY EFENDIEVICH<br>
-    Russia, Moscow, Ul Ural'skaya, 4, 79
+    Russia, Moscow, Ul Ural'skaya, 4, 79<br>
+    <a href="/privacy.html" target="_blank">Privacy Policy</a>
   </footer>
 </body>
 </html>`);
