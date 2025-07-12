@@ -422,27 +422,27 @@ app.get('/health', (req, res) => {
 });
 
 /**
+ * GET /login
+ * Страница входа
+ */
+app.get('/login', (req, res) => {
+  res.sendFile(__dirname + '/pages/login.html');
+});
+
+/**
+ * GET /privacy.html
+ * Политика конфиденциальности
+ */
+app.get('/privacy.html', (req, res) => {
+  res.sendFile(__dirname + '/pages/privacy.html');
+});
+
+/**
  * GET /
- * Главная страница с meta facebook-domain-verification
+ * Главная страница
  */
 app.get('/', (req, res) => {
-  logger.info('Запрос главной страницы');
-  res.send(`<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="facebook-domain-verification" content="5sxjxiaglb8uv6g1oed0anvbcsp269" />
-  <title>PE IGNATOV VASILIY EFENDIEVICH</title>
-</head>
-<body>
-  <footer style="margin-top:40px; padding:20px 0; border-top:1px solid #eee; color:#555; font-size:14px; text-align:center;">
-    PE IGNATOV VASILIY EFENDIEVICH<br>
-    Russia, Moscow, Ul Ural'skaya, 4, 79<br>
-    <a href="/privacy.html" target="_blank">Privacy Policy</a>
-  </footer>
-</body>
-</html>`);
+  res.sendFile(__dirname + '/pages/main.html');
 });
 
 // Middleware для обработки ошибок (добавить в конец)
